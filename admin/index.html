@@ -265,6 +265,14 @@ $('file').onchange=function(){
   var f=this.files[0],p=$('preview');
   if(f){p.src=URL.createObjectURL(f);p.style.display='block'}else p.style.display='none';
 };
+(function(){
+  var h=location.hash||'';
+  if(h.indexOf('#key=')===0){
+    var v=h.slice(5).trim();
+    history.replaceState(null,'',location.pathname);
+    if(v){localStorage.setItem(KEY,v)}
+  }
+})();
 show();
 if(tok()){guard(refresh)}
 })();
