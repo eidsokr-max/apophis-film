@@ -65,7 +65,7 @@ a{color:#f0c36b}
     <label for="file">اختار صورة من المعرض</label>
     <input id="file" type="file" accept="image/*">
     <img id="preview" alt="معاينة">
-    <label for="cap">اسم الصورة (يظهر تحتها - للبوسترات بس)</label>
+    <label for="cap">اسم الصورة (اختياري - لو سيبته فاضي، الصورة هتظهر من غير اسم)</label>
     <input id="cap" type="text" placeholder="مثال: بوستر D">
     <label for="alt">وصف الصورة (مهم: بيساعد شات جي بي تي يفهمها)</label>
     <textarea id="alt" placeholder="اوصف الصورة: فيها إيه، الألوان، الكلام المكتوب عليها"></textarea>
@@ -159,7 +159,7 @@ function allItems(){
 }
 function entryHtml(sec,it){
   if(sec.id==='posters'){
-    return '<figure data-file="'+esc(it.file)+'"><img src="'+esc(it.file)+'" width="300" alt="'+esc(it.alt)+'"><figcaption dir="rtl">'+esc(it.cap)+'</figcaption></figure>\n';
+    return '<figure data-file="'+esc(it.file)+'"><img src="'+esc(it.file)+'" width="300" alt="'+esc(it.alt)+'">'+(it.cap?'<figcaption dir="rtl">'+esc(it.cap)+'</figcaption>':'')+'</figure>\n';
   }
   return '<p><img src="'+esc(it.file)+'" width="240" alt="'+esc(it.alt)+'"></p>\n';
 }
@@ -264,7 +264,6 @@ function add(){return guard(async function(){
   var f=$('file').files[0];
   if(!f){msg('اختار صورة الأول.','err');return}
   var cap=$('cap').value.trim(),alt=$('alt').value.trim();
-  if(sec.id==='posters'&&!cap){msg('اكتب اسم للصورة.','err');return}
   if(!alt)alt=cap||'صورة';
   msg('جاري رفع الصورة...','wait');
   var b64=await resize(f);
