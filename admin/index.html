@@ -191,11 +191,17 @@ async function saveIndex(message){
   var j=await gh('index.html',{method:'PUT',body:{message:message,content:enc(st.html),sha:st.sha,branch:BRANCH}});
   st.sha=j.content.sha;
 }
+function sleep(ms){return new Promise(function(r){setTimeout(r,ms)})}
 async function withRetry(fn){
-  try{return await fn()}catch(e){
-    if(e.status===409||e.status===422){await loadIndex();return await fn()}
-    throw e;
+  var last;
+  for(var i=0;i<8;i++){
+    try{return await fn()}catch(e){
+      last=e;
+      if(e.status===409||e.status===422){await sleep(600+i*400);try{await loadIndex()}catch(_){}continue}
+      throw e;
+    }
   }
+  throw last||new Error('محاولات كتير فشلت، جرّب تاني');
 }
 
 function render(){
@@ -267,7 +273,7 @@ function add(){return guard(async function(){
   if(!alt)alt=cap||'صورة';
   msg('جاري رفع الصورة...','wait');
   var b64=await resize(f);
-  var name='images/img-'+Date.now()+'.jpg';
+  var name='images/img-'+Date.now()+'-'+Math.floor(Math.random()*100000)+'.jpg';
   await gh(name,{method:'PUT',body:{message:'Add image '+name,content:b64,branch:BRANCH}});
   await withRetry(async function(){
     addToSection(sec,{file:name,alt:alt,cap:cap});
@@ -280,10 +286,12 @@ function add(){return guard(async function(){
 function del(it){return guard(async function(){
   if(!confirm('تحذف "'+(it.cap||it.file)+'" من "'+it.title+'"؟'))return;
   msg('جاري الحذف...','wait');
-  try{
-    var j=await gh(it.file);
-    await gh(it.file,{method:'DELETE',body:{message:'Delete image '+it.file,sha:j.sha,branch:BRANCH}});
-  }catch(e){if(e.status!==404)throw e}
+  await withRetry(async function(){
+    try{
+      var j=await gh(it.file);
+      await gh(it.file,{method:'DELETE',body:{message:'Delete image '+it.file,sha:j.sha,branch:BRANCH}});
+    }catch(e){if(e.status!==404)throw e}
+  });
   await withRetry(async function(){
     removeRaw(it);
     await saveIndex('Remove image from '+it.sec);
