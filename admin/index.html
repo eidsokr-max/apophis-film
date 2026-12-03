@@ -11,19 +11,20 @@ body{margin:0;font-family:system-ui,"Segoe UI",Tahoma,sans-serif;background:#121
 .wrap{max-width:640px;margin:auto;padding:14px}
 h1{font-size:22px;margin:6px 0 12px}
 h2{font-size:18px;margin:18px 0 8px}
+h3{font-size:17px;margin:14px 0 4px;color:#f0c36b}
 .card{background:#1d222d;border-radius:14px;padding:14px;margin:12px 0}
 button,.btn{display:block;width:100%;font-size:18px;padding:14px;border:0;border-radius:12px;background:#d9a441;color:#1a1a1a;font-weight:700;margin:8px 0;cursor:pointer;text-align:center}
 button.red{background:#c0392b;color:#fff}
 button.gray{background:#3a4152;color:#fff}
 button:disabled{opacity:.5}
-input[type=text],input[type=password],textarea{width:100%;font-size:17px;padding:12px;border-radius:10px;border:1px solid #3a4152;background:#12151c;color:#fff;margin:6px 0}
+input[type=text],input[type=password],textarea,select{width:100%;font-size:17px;padding:12px;border-radius:10px;border:1px solid #3a4152;background:#12151c;color:#fff;margin:6px 0}
 textarea{min-height:90px}
 label{display:block;margin-top:8px;font-weight:700}
 .item{display:flex;gap:12px;align-items:flex-start;border-top:1px solid #2c3342;padding:12px 0}
 .item img{width:90px;height:auto;border-radius:8px;flex:none}
-.item .t{flex:1;font-size:16px}
+.item .t{flex:1;font-size:16px;min-width:0}
 .item .t small{display:block;color:#a9afbd;margin-top:4px;word-break:break-word}
-.item button{width:auto;padding:10px 14px;font-size:16px;margin:0}
+.item button{width:auto;padding:10px 14px;font-size:16px;margin:0;flex:none}
 #msg{position:sticky;top:0;z-index:5;padding:12px;border-radius:12px;margin:8px 0;display:none;font-size:17px}
 #msg.ok{background:#1e6b3a;display:block}
 #msg.err{background:#8b2a22;display:block}
@@ -59,10 +60,12 @@ a{color:#f0c36b}
 <div id="main" class="hide">
   <div class="card">
     <h2>إضافة صورة</h2>
+    <label for="sec">ضيفها فين؟</label>
+    <select id="sec"></select>
     <label for="file">اختار صورة من المعرض</label>
     <input id="file" type="file" accept="image/*">
     <img id="preview" alt="معاينة">
-    <label for="cap">اسم الصورة (يظهر تحتها)</label>
+    <label for="cap">اسم الصورة (يظهر تحتها - للبوسترات بس)</label>
     <input id="cap" type="text" placeholder="مثال: بوستر D">
     <label for="alt">وصف الصورة (مهم: بيساعد شات جي بي تي يفهمها)</label>
     <textarea id="alt" placeholder="اوصف الصورة: فيها إيه، الألوان، الكلام المكتوب عليها"></textarea>
@@ -94,6 +97,11 @@ a{color:#f0c36b}
 var OWNER='eidsokr-max', REPO='apophis-film', BRANCH='main';
 var API='https://api.github.com/repos/'+OWNER+'/'+REPO+'/contents/';
 var KEY='apophis_admin_token';
+var SECTIONS=[
+ {id:'posters',title:'البوسترات',a:'<!--GALLERY-START-->',b:'<!--GALLERY-END-->'},
+ {id:'frames',title:'صور الفيلم (الكادرات)',a:'<!--FRAMES-START-->',b:'<!--FRAMES-END-->'},
+ {id:'ref',title:'الصورة المرجعية',a:'<!--REF-START-->',b:'<!--REF-END-->'}
+];
 var $=function(i){return document.getElementById(i)};
 var busy=false;
 
@@ -117,34 +125,67 @@ async function loadIndex(){
   var j=await gh('index.html');
   st.sha=j.sha;st.html=dec(j.content);
 }
-function region(h,a,b){
-  var i=h.indexOf(a),k=h.indexOf(b);
-  if(i<0||k<0||k<i)throw new Error('مش لاقي مكان المعرض في الصفحة');
-  return {i:i+a.length,k:k};
+function region(h,sec){
+  var i=h.indexOf(sec.a),k=h.indexOf(sec.b);
+  if(i<0||k<0||k<i)throw new Error('مش لاقي مكان "'+sec.title+'" في الصفحة');
+  return {i:i+sec.a.length,k:k};
 }
-function items(){
-  var r=region(st.html,'<!--GALLERY-START-->','<!--GALLERY-END-->');
-  var doc=new DOMParser().parseFromString('<div>'+st.html.slice(r.i,r.k)+'</div>','text/html');
-  return Array.prototype.map.call(doc.querySelectorAll('figure'),function(f){
-    var im=f.querySelector('img'),c=f.querySelector('figcaption');
-    return {file:f.getAttribute('data-file'),alt:im?im.getAttribute('alt'):'',cap:c?c.textContent:''};
+function attr(tag,name){
+  var m=tag.match(new RegExp(name+'="([^"]*)"'));
+  return m?m[1]:'';
+}
+function secItems(sec){
+  var r=region(st.html,sec);
+  var txt=st.html.slice(r.i,r.k);
+  var out=[];
+  var re=/<figure data-file="[^"]+"[\s\S]*?<\/figure>|<img src="[^"]+"[^>]*>/g,m;
+  while((m=re.exec(txt))){
+    var tag=m[0];
+    var file=attr(tag,'data-file')||attr(tag,'src');
+    var alt=attr(tag,'alt');
+    var cap='';
+    var cm=tag.match(/<figcaption[^>]*>([\s\S]*?)<\/figcaption>/);
+    if(cm)cap=cm[1].replace(/<[^>]+>/g,'').trim();
+    out.push({sec:sec.id,file:file,alt:alt,cap:cap,raw:tag});
+  }
+  return out;
+}
+function allItems(){
+  var out=[];
+  SECTIONS.forEach(function(sec){
+    secItems(sec).forEach(function(it){it.title=sec.title;out.push(it)});
   });
+  return out;
 }
-function figHtml(it){
-  return '<figure data-file="'+esc(it.file)+'"><img src="'+esc(it.file)+'" width="300" alt="'+esc(it.alt)+'"><figcaption dir="rtl">'+esc(it.cap)+'</figcaption></figure>\n';
+function entryHtml(sec,it){
+  if(sec.id==='posters'){
+    return '<figure data-file="'+esc(it.file)+'"><img src="'+esc(it.file)+'" width="300" alt="'+esc(it.alt)+'"><figcaption dir="rtl">'+esc(it.cap)+'</figcaption></figure>\n';
+  }
+  return '<p><img src="'+esc(it.file)+'" width="240" alt="'+esc(it.alt)+'"></p>\n';
 }
-function setItems(list){
-  var r=region(st.html,'<!--GALLERY-START-->','<!--GALLERY-END-->');
-  st.html=st.html.slice(0,r.i)+'\n'+list.map(figHtml).join('')+st.html.slice(r.k);
+function addToSection(sec,it){
+  var r=region(st.html,sec);
+  st.html=st.html.slice(0,r.k)+'\n'+entryHtml(sec,it)+st.html.slice(r.k);
+}
+function removeRaw(it){
+  var sec=null;
+  SECTIONS.forEach(function(s){if(s.id===it.sec)sec=s});
+  var r=region(st.html,sec);
+  var txt=st.html.slice(r.i,r.k);
+  var p=txt.indexOf(it.raw);
+  if(p<0)throw new Error('مش لاقي الصورة في الصفحة');
+  st.html=st.html.slice(0,r.i)+txt.slice(0,p)+txt.slice(p+it.raw.length)+st.html.slice(r.k);
 }
 function getQ(){
-  var r=region(st.html,'<!--Q-START-->','<!--Q-END-->');
-  var doc=new DOMParser().parseFromString(st.html.slice(r.i,r.k),'text/html');
+  var a='<!--Q-START-->',b='<!--Q-END-->';
+  var i=st.html.indexOf(a),k=st.html.indexOf(b);
+  var doc=new DOMParser().parseFromString(st.html.slice(i+a.length,k),'text/html');
   return doc.body.textContent.trim();
 }
 function setQ(t){
-  var r=region(st.html,'<!--Q-START-->','<!--Q-END-->');
-  st.html=st.html.slice(0,r.i)+'<p dir="rtl" id="q">'+esc(t)+'</p>'+st.html.slice(r.k);
+  var a='<!--Q-START-->',b='<!--Q-END-->';
+  var i=st.html.indexOf(a),k=st.html.indexOf(b);
+  st.html=st.html.slice(0,i+a.length)+'<p dir="rtl" id="q">'+esc(t)+'</p>'+st.html.slice(k);
 }
 async function saveIndex(message){
   var j=await gh('index.html',{method:'PUT',body:{message:message,content:enc(st.html),sha:st.sha,branch:BRANCH}});
@@ -158,21 +199,27 @@ async function withRetry(fn){
 }
 
 function render(){
-  var l=items();$('count').textContent='('+l.length+')';
   var box=$('list');box.innerHTML='';
-  if(!l.length){box.textContent='مفيش صور لسه.';return}
-  l.forEach(function(it){
-    var d=document.createElement('div');d.className='item';
-    var im=document.createElement('img');im.alt=it.alt;
-    im.src='https://raw.githubusercontent.com/'+OWNER+'/'+REPO+'/'+BRANCH+'/'+it.file+'?t='+Date.now();
-    var t=document.createElement('div');t.className='t';
-    var b=document.createElement('b');b.textContent=it.cap||it.file;
-    var s=document.createElement('small');s.textContent=it.alt;
-    t.appendChild(b);t.appendChild(s);
-    var x=document.createElement('button');x.className='red';x.textContent='حذف';
-    x.onclick=function(){del(it)};
-    d.appendChild(im);d.appendChild(t);d.appendChild(x);box.appendChild(d);
+  var total=0;
+  SECTIONS.forEach(function(sec){
+    var l=secItems(sec);total+=l.length;
+    var h=document.createElement('h3');h.textContent=sec.title+' ('+l.length+')';box.appendChild(h);
+    if(!l.length){var e=document.createElement('div');e.textContent='مفيش صور هنا.';e.style.color='#a9afbd';box.appendChild(e);return}
+    l.forEach(function(it){
+      it.title=sec.title;
+      var d=document.createElement('div');d.className='item';
+      var im=document.createElement('img');im.alt=it.alt;
+      im.src='https://raw.githubusercontent.com/'+OWNER+'/'+REPO+'/'+BRANCH+'/'+it.file+'?t='+Date.now();
+      var t=document.createElement('div');t.className='t';
+      var b=document.createElement('b');b.textContent=it.cap||it.file;
+      var s=document.createElement('small');s.textContent=it.alt;
+      t.appendChild(b);t.appendChild(s);
+      var x=document.createElement('button');x.className='red';x.textContent='حذف';
+      x.onclick=function(){del(it)};
+      d.appendChild(im);d.appendChild(t);d.appendChild(x);box.appendChild(d);
+    });
   });
+  $('count').textContent='('+total+')';
 }
 async function refresh(){
   msg('جاري التحميل...','wait');
@@ -207,34 +254,40 @@ function resize(file){
   });
 }
 
+function curSec(){
+  var id=$('sec').value,sec=SECTIONS[0];
+  SECTIONS.forEach(function(s){if(s.id===id)sec=s});
+  return sec;
+}
 function add(){return guard(async function(){
+  var sec=curSec();
   var f=$('file').files[0];
   if(!f){msg('اختار صورة الأول.','err');return}
   var cap=$('cap').value.trim(),alt=$('alt').value.trim();
-  if(!cap){msg('اكتب اسم للصورة.','err');return}
-  if(!alt)alt=cap;
+  if(sec.id==='posters'&&!cap){msg('اكتب اسم للصورة.','err');return}
+  if(!alt)alt=cap||'صورة';
   msg('جاري رفع الصورة...','wait');
   var b64=await resize(f);
   var name='images/img-'+Date.now()+'.jpg';
   await gh(name,{method:'PUT',body:{message:'Add image '+name,content:b64,branch:BRANCH}});
   await withRetry(async function(){
-    var l=items();l.push({file:name,alt:alt,cap:cap});setItems(l);
-    await saveIndex('Add image to gallery');
+    addToSection(sec,{file:name,alt:alt,cap:cap});
+    await saveIndex('Add image to '+sec.id);
   });
   $('file').value='';$('cap').value='';$('alt').value='';$('preview').style.display='none';
   render();
-  msg('اترفعت الصورة. الصفحة العامة هتتحدّث خلال دقيقة.','ok');
+  msg('اترفعت الصورة في "'+sec.title+'". الصفحة العامة هتتحدّث خلال دقيقة.','ok');
 })}
 function del(it){return guard(async function(){
-  if(!confirm('تحذف "'+(it.cap||it.file)+'"؟'))return;
+  if(!confirm('تحذف "'+(it.cap||it.file)+'" من "'+it.title+'"؟'))return;
   msg('جاري الحذف...','wait');
   try{
     var j=await gh(it.file);
     await gh(it.file,{method:'DELETE',body:{message:'Delete image '+it.file,sha:j.sha,branch:BRANCH}});
   }catch(e){if(e.status!==404)throw e}
   await withRetry(async function(){
-    setItems(items().filter(function(x){return x.file!==it.file}));
-    await saveIndex('Remove image from gallery');
+    removeRaw(it);
+    await saveIndex('Remove image from '+it.sec);
   });
   render();
   msg('اتحذفت. الصفحة العامة هتتحدّث خلال دقيقة.','ok');
@@ -251,11 +304,17 @@ function show(){
   $('setup').className='card'+(has?' hide':'');
   $('main').className=has?'':'hide';
 }
+(function(){
+  var sel=$('sec');
+  SECTIONS.forEach(function(s){
+    var o=document.createElement('option');o.value=s.id;o.textContent=s.title;sel.appendChild(o);
+  });
+})();
 $('savetok').onclick=function(){guard(async function(){
   var v=$('tok').value.trim();if(!v){msg('الصق المفتاح الأول.','err');return}
   localStorage.setItem(KEY,v);
   msg('بجرّب المفتاح...','wait');
-  try{await loadIndex();region(st.html,'<!--GALLERY-START-->','<!--GALLERY-END-->')}
+  try{await loadIndex();SECTIONS.forEach(function(s){region(st.html,s)})}
   catch(e){localStorage.removeItem(KEY);throw e}
   $('tok').value='';show();render();$('q').value=getQ();msg('المفتاح شغال. تقدر تضيف وتحذف صور.','ok');
 })};
